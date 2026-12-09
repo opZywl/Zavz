@@ -1,0 +1,16 @@
+# FDPClient - Lunar native loader by opZywl
+# https://github.com/SkidderMC/FDPClient/ | https://lucas-lima.xyz
+cmake_minimum_required(VERSION 3.20)
+project(FdpForgeLoader LANGUAGES CXX RC)
+if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+    message(FATAL_ERROR "The Forge loader requires 64-bit Windows")
+endif()
+find_package(JNI REQUIRED)
+add_library(fdp-forge SHARED loader.cpp version.rc)
+target_compile_features(fdp-forge PRIVATE cxx_std_17)
+target_include_directories(fdp-forge PRIVATE ${JNI_INCLUDE_DIRS})
+target_compile_definitions(fdp-forge PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX)
+if(MSVC)
+    set_property(TARGET fdp-forge PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    target_compile_options(fdp-forge PRIVATE /W4 /EHsc)
+endif()

@@ -19,6 +19,7 @@ use tokio::{sync::oneshot, time::sleep};
 
 const EMBEDDED_LOADER_DLL: &[u8] = include_bytes!("../../src/load/native.dll");
 const EMBEDDED_LUNAR_DLL: &[u8] = include_bytes!("../../src/load/fdp-lunar.dll");
+const EMBEDDED_FORGE_DLL: &[u8] = include_bytes!("../../src/load/fdp-forge.dll");
 
 #[derive(Debug, Serialize)]
 struct ProcessInfo {
@@ -160,6 +161,11 @@ fn materialize_loader_dll(_app: &AppHandle) -> Result<PathBuf, String> {
 fn materialize_lunar_dll() -> Result<PathBuf, String> {
     let hash = Sha256::digest(EMBEDDED_LUNAR_DLL);
     materialize_dll(&format!("fdp-lunar-{:x}.dll", hash), EMBEDDED_LUNAR_DLL)
+}
+
+fn materialize_forge_dll() -> Result<PathBuf, String> {
+    let hash = Sha256::digest(EMBEDDED_FORGE_DLL);
+    materialize_dll(&format!("fdp-forge-{:x}.dll", hash), EMBEDDED_FORGE_DLL)
 }
 
 fn materialize_dll(name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
@@ -372,7 +378,7 @@ fn inject_selected(app: &AppHandle, request: InjectRequest) -> Result<String, St
     }
 
     // Validate DLL path
-    let dll_path = PathBuf::from(&request.dll_path);
+    let mut dll_path = PathBuf::from(&request.dll_path);
     if !dll_path.exists() {
         return Err(
             "System operation failed. Please check for updates or contact support for assistance."
@@ -399,7 +405,10 @@ fn inject_selected(app: &AppHandle, request: InjectRequest) -> Result<String, St
 
     // Resolve target: PID | name | badlion | lunar | auto (FDP smart detect)
     let (process, resolved) = injector::resolve_injection_target(&request.target)?;
-    if early_lunar
+    if early_lunar && resolved.kind != "lunar" {
+        // Same FDPClient Inject JAR. Lunar keeps its loader; every other client uses the Forge loader.
+        dll_path = materialize_forge_dll()?;
+    } else if early_lunar
         && !injector::list_game_clients()?
             .iter()
             .any(|p| p.pid == resolved.pid && p.kind == "lunar")
@@ -575,9 +584,10 @@ fn start_watcher(
     }
 
     let (stop_tx, mut stop_rx) = oneshot::channel();
-    let early_lunar = request.payloads.selected.contains(&PayloadId::Fdplunar);
+    let inject_bundle = request.payloads.selected.contains(&PayloadId::Fdplunar);
+    let early_lunar = inject_bundle && request.target.eq_ignore_ascii_case("lunar");
     request.payloads.validate()?;
-    if early_lunar {
+    if inject_bundle {
         if !matches!(request.method, InjectionMethod::Standard) {
             return Err(
                 "FDPClient Inject uses the Standard DLL loader during game startup.".into(),
@@ -775,11 +785,17 @@ fn injector_home_dir() -> PathBuf {
 fn resolve_loader_dll(
     app: AppHandle,
     configuration: Option<PayloadConfiguration>,
+    client: Option<String>,
 ) -> Result<String, String> {
     let lunar = configuration
         .as_ref()
         .is_some_and(|p| p.selected.contains(&PayloadId::Fdplunar));
-    let dll = if lunar {
+    let forge_client = client.as_deref().is_some_and(|name| {
+        !name.eq_ignore_ascii_case("lunar") && !name.eq_ignore_ascii_case("auto")
+    });
+    let dll = if lunar && forge_client {
+        materialize_forge_dll()?
+    } else if lunar {
         materialize_lunar_dll()?
     } else {
         materialize_loader_dll(&app)?
@@ -815,6 +831,7 @@ fn ensure_payload_assets(
     let installed = prepare_selected_payloads(&app, &configuration)?;
     if configuration.selected.contains(&PayloadId::Fdplunar) {
         materialize_lunar_dll()?;
+        let _ = materialize_forge_dll();
     } else {
         materialize_loader_dll(&app)?;
     }

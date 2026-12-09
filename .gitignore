@@ -9,6 +9,7 @@ build
 # Compiled into the executable, so a clean checkout needs it
 !src/load/native.dll
 !src/load/fdp-lunar.dll
+!src/load/fdp-forge.dll
 
 # Node.js
 node_modules/
