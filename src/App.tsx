@@ -31,11 +31,13 @@ import { openExternal } from './utils/openExternal';
 import { loadInterfacePreferences, saveInterfacePreferences } from './utils/interfacePreferences';
 import { playUiSound } from './utils/playSound';
 import { isTauriRuntime } from './utils/runtime';
+import { formatRunningInjectSummary } from './utils/injectClients';
 import type {
   FdpWrapper,
   InjectMode,
   InjectOptions,
   InjectorSettings,
+  MinecraftClientInfo,
   PayloadConfiguration,
   WatcherStatus,
 } from './types/tauri';
@@ -121,6 +123,7 @@ function App() {
   const [launchState, setLaunchState] = useState<LaunchState>('idle');
   const [assetState, setAssetState] = useState<AssetState>('idle');
   const [assetDetail, setAssetDetail] = useState('');
+  const [runningInjectSummary, setRunningInjectSummary] = useState('');
   const logSequence = useRef(1);
   const closeTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -221,6 +224,32 @@ function App() {
       unlisteners.forEach((unlisten) => unlisten());
     };
   }, [addLog]);
+
+  const fdpInjectSelected = payloads.selected.includes('fdplunar');
+
+  useEffect(() => {
+    if (!isTauriRuntime() || !fdpInjectSelected) {
+      setRunningInjectSummary('');
+      return;
+    }
+    let cancelled = false;
+    const refresh = async () => {
+      try {
+        const clients = await invoke<MinecraftClientInfo[]>('list_minecraft_clients');
+        if (cancelled) return;
+        const summary = formatRunningInjectSummary(clients, fdpWrapper);
+        setRunningInjectSummary(summary);
+      } catch {
+        if (!cancelled) setRunningInjectSummary('');
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => void refresh(), 10_000);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [fdpInjectSelected, fdpWrapper]);
 
   useEffect(() => {
     return () => {
@@ -576,7 +605,7 @@ function App() {
                 ? watcherStatus.message
                 : launchState === 'idle'
                   ? assetState === 'idle'
-                    ? ''
+                    ? runningInjectSummary
                     : assetDetail
                   : latestMessage
             }
@@ -612,6 +641,7 @@ function App() {
         fdpMode={fdpMode}
         setFdpMode={setFdpMode}
         fdpInject={payloads.selected.includes('fdplunar')}
+        fdpWrapper={fdpWrapper}
         watcherActive={watcherActive}
         watcherStatus={watcherStatus}
         onStartLunar={(manualDll) => handleWatcherToggle(true, true, manualDll)}

@@ -17,6 +17,7 @@ function props() {
     fdpMode: false,
     setFdpMode: vi.fn(),
     fdpInject: true,
+    fdpWrapper: 'lunar' as const,
     onStartLunar: vi.fn().mockResolvedValue(undefined),
     onStopLunar: vi.fn().mockResolvedValue(undefined),
   };
@@ -104,7 +105,7 @@ it('keeps Julia detection and injection into a running client available', async 
   expect(options.onStartLunar).not.toHaveBeenCalled();
 });
 
-it('selects a running Lunar process and excludes Forge from FDPClient Inject targets', async () => {
+it('selects a running Lunar process and excludes Forge when wrapper is Lunar', async () => {
   backend.invoke.mockResolvedValueOnce([
     { pid: 100, name: 'javaw.exe', kind: 'forge', title: 'Minecraft Forge' },
     { pid: 36648, name: 'javaw.exe', kind: 'lunar', title: 'Lunar 1.8.9' },
@@ -118,6 +119,18 @@ it('selects a running Lunar process and excludes Forge from FDPClient Inject tar
   await waitFor(() => expect(options.onInject).toHaveBeenCalledOnce());
   expect(options.onInject.mock.calls[0].slice(0, 2)).toEqual(['detect', { target: '36648' }]);
   expect(options.onStartLunar).not.toHaveBeenCalled();
+});
+
+it('lists Forge when wrapper is forge', async () => {
+  backend.invoke.mockResolvedValueOnce([
+    { pid: 100, name: 'javaw.exe', kind: 'forge', title: 'Minecraft Forge' },
+    { pid: 36648, name: 'javaw.exe', kind: 'lunar', title: 'Lunar 1.8.9' },
+  ]);
+  const options = { ...props(), fdpWrapper: 'forge' as const };
+  render(<InjectionModal {...options} />);
+  await screen.findByText('Forge · PID 100');
+  expect(screen.queryByText('LunarClient · PID 36648')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Inject into running Forge' })).toBeTruthy();
 });
 
 it('uses a manually selected DLL when injecting into an open Lunar game', async () => {

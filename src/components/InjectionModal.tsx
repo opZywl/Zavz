@@ -17,7 +17,18 @@ import {
   Zap,
 } from 'lucide-react';
 import { Button } from './ui/Button';
-import type { InjectMode, InjectOptions, MinecraftClientInfo, WatcherStatus } from '../types/tauri';
+import type {
+  FdpWrapper,
+  InjectMode,
+  InjectOptions,
+  MinecraftClientInfo,
+  WatcherStatus,
+} from '../types/tauri';
+import {
+  clientsForFdpInject,
+  injectRunningButtonLabel,
+  injectTargetHint,
+} from '../utils/injectClients';
 
 type Step = 'select' | 'manual' | 'detect' | 'injecting' | 'error' | 'success';
 type DetectSelection = 'all' | number;
@@ -35,6 +46,7 @@ interface InjectionModalProps {
   fdpMode: boolean;
   setFdpMode: (mode: boolean) => void;
   fdpInject?: boolean;
+  fdpWrapper?: FdpWrapper;
   watcherActive?: boolean;
   watcherStatus?: WatcherStatus | null;
   onStartLunar?: (dllPath?: string) => Promise<void>;
@@ -69,6 +81,7 @@ export function InjectionModal({
   fdpMode: _fdpMode,
   setFdpMode,
   fdpInject = false,
+  fdpWrapper = 'auto',
   watcherActive = false,
   watcherStatus,
   onStartLunar,
@@ -111,20 +124,22 @@ export function InjectionModal({
     setInjectOptions(undefined);
   }, [isOpen, fdpInject]);
 
+  const injectHint = injectTargetHint(fdpWrapper);
+  const injectButtonLabel = injectRunningButtonLabel(fdpWrapper);
+  const showLunarWatcher = fdpInject && (fdpWrapper === 'lunar' || fdpWrapper === 'auto');
+
   const fetchClients = useCallback(async () => {
     setClientsLoading(true);
     setDetectError('');
     try {
       const result = await invoke<MinecraftClientInfo[]>('list_minecraft_clients');
-      const list = fdpInject
-        ? (result || []).filter((client) => client.kind === 'lunar')
-        : result || [];
+      const list = fdpInject ? clientsForFdpInject(result, fdpWrapper) : result || [];
       setClients(list);
       setDetectSelection(fdpInject && list.length > 0 ? list[0].pid : 'all');
       if (list.length === 0) {
         setDetectError(
           fdpInject
-            ? 'Lunar Client is not open. Launch Lunar 1.8.9 and refresh the list.'
+            ? `No matching game is open. Launch ${injectHint} and refresh the list.`
             : 'No Minecraft clients found.'
         );
       }
@@ -134,12 +149,12 @@ export function InjectionModal({
     } finally {
       setClientsLoading(false);
     }
-  }, [fdpInject]);
+  }, [fdpInject, fdpWrapper, injectHint]);
 
   useEffect(() => {
-    if (!isOpen || step !== 'detect') return;
+    if (!isOpen || !fdpInject || (step !== 'detect' && step !== 'select')) return;
     void fetchClients();
-  }, [fetchClients, isOpen, step]);
+  }, [fetchClients, fdpInject, isOpen, step]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -340,11 +355,43 @@ export function InjectionModal({
           {step === 'select' && fdpInject && (
             <div className="ds-manual-payload">
               <p className="ds-field-help">
-                Open Lunar Client 1.8.9 and inject from the menu, singleplayer, or multiplayer.
+                Open {injectHint} and inject from the menu, singleplayer, or multiplayer.
                 Select the current FDPClient Inject JAR in the JAR window first.
               </p>
+              {!clientsLoading && clients.length > 0 && (
+                <div className="ds-detect-list ds-detect-list-compact" aria-live="polite">
+                  {clients.map((client) => (
+                    <div className="ds-process-item is-static" key={client.pid}>
+                      <span className="ds-icon-tile">
+                        <Gamepad2 size={16} />
+                      </span>
+                      <span>
+                        <strong>
+                          {clientLabel(client.kind)} · PID {client.pid}
+                        </strong>
+                        <small>{client.title || client.name}</small>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {!clientsLoading && clients.length === 0 && (
+                <div className="ds-process-state" role="status">
+                  <Gamepad2 size={22} />
+                  <strong>No matching client detected</strong>
+                  <span>Start {injectHint} — this list refreshes automatically.</span>
+                </div>
+              )}
               <Button
-                disabled={watcherActive || startingLunar || isPickingFile}
+                variant="secondary"
+                loading={clientsLoading}
+                icon={<RefreshCw size={16} />}
+                onClick={() => void fetchClients()}
+              >
+                Refresh running clients
+              </Button>
+              <Button
+                disabled={watcherActive || startingLunar || isPickingFile || clients.length === 0}
                 icon={<Zap size={16} />}
                 onClick={() => {
                   setFdpMode(true);
@@ -353,7 +400,7 @@ export function InjectionModal({
                   setStep('detect');
                 }}
               >
-                Inject into running Lunar
+                {injectButtonLabel}
               </Button>
               {watcherStatus && (
                 <div className="ds-process-state" role="status" aria-live="polite">
@@ -400,24 +447,26 @@ export function InjectionModal({
                   </Button>
                 )}
               </div>
-              <Button
-                variant="secondary"
-                loading={startingLunar}
-                disabled={watcherActive ? !onStopLunar : !onStartLunar}
-                icon={<Radar size={16} />}
-                onClick={() => {
-                  setStartingLunar(true);
-                  setManualError('');
-                  const operation = watcherActive
-                    ? onStopLunar?.()
-                    : onStartLunar?.(selectedFile?.path);
-                  void operation
-                    ?.catch((error: unknown) => setManualError(String(error)))
-                    .finally(() => setStartingLunar(false));
-                }}
-              >
-                {watcherActive ? 'Stop watching' : 'Watch next Lunar startup'}
-              </Button>
+              {showLunarWatcher && (
+                <Button
+                  variant="secondary"
+                  loading={startingLunar}
+                  disabled={watcherActive ? !onStopLunar : !onStartLunar}
+                  icon={<Radar size={16} />}
+                  onClick={() => {
+                    setStartingLunar(true);
+                    setManualError('');
+                    const operation = watcherActive
+                      ? onStopLunar?.()
+                      : onStartLunar?.(selectedFile?.path);
+                    void operation
+                      ?.catch((error: unknown) => setManualError(String(error)))
+                      .finally(() => setStartingLunar(false));
+                  }}
+                >
+                  {watcherActive ? 'Stop watching' : 'Watch next Lunar startup'}
+                </Button>
+              )}
               {manualError && (
                 <p className="ds-field-error" role="alert">
                   {manualError}
@@ -548,7 +597,7 @@ export function InjectionModal({
                     <strong>Scanning Minecraft clients…</strong>
                     <span>
                       {fdpInject
-                        ? 'Looking for Lunar Client 1.8.9.'
+                        ? `Looking for ${injectHint}.`
                         : 'Looking for LunarClient, CheatBreaker, Badlion, and more.'}
                     </span>
                   </div>
@@ -560,7 +609,7 @@ export function InjectionModal({
                     <strong>No clients detected</strong>
                     <span>
                       {fdpInject
-                        ? 'Open Lunar Client 1.8.9 and refresh the list.'
+                        ? `Open ${injectHint} and refresh the list.`
                         : 'Open LunarClient, CheatBreaker, Badlion, CMClient, or Vanilla first.'}
                     </span>
                   </div>
