@@ -3,7 +3,12 @@ import type { FdpWrapper, MinecraftClientInfo } from '../types/tauri';
 const KIND_LABELS: Record<string, string> = {
   lunar: 'LunarClient',
   forge: 'Forge',
+  vanilla: 'Minecraft',
+  minecraft: 'Minecraft',
 };
+
+/** Forge 1.8.9 titles its window "Minecraft 1.8.9", so it often arrives as vanilla. */
+const FORGE_WINDOW_KINDS = new Set(['forge', 'vanilla', 'minecraft']);
 
 function kindLabel(kind: string): string {
   return KIND_LABELS[kind] || kind || 'Minecraft';
@@ -15,11 +20,12 @@ export function clientsForFdpInject(
   wrapper: FdpWrapper
 ): MinecraftClientInfo[] {
   const list = clients ?? [];
-  if (wrapper === 'auto') {
-    return list.filter((client) => client.kind === 'lunar' || client.kind === 'forge');
+  if (wrapper === 'auto') return list;
+  if (wrapper === 'forge') {
+    return list.filter((client) => FORGE_WINDOW_KINDS.has(client.kind));
   }
-  if (wrapper === 'lunar' || wrapper === 'forge') {
-    return list.filter((client) => client.kind === wrapper);
+  if (wrapper === 'lunar') {
+    return list.filter((client) => client.kind === 'lunar');
   }
   return list.filter((client) => client.kind === wrapper);
 }
@@ -31,7 +37,7 @@ export function injectTargetHint(wrapper: FdpWrapper): string {
     case 'lunar':
       return 'Lunar Client 1.8.9';
     case 'auto':
-      return 'Lunar Client or Forge 1.8.9';
+      return 'any open Minecraft window';
     default:
       return CLIENT_PROFILE_LABEL[wrapper] ?? wrapper;
   }
@@ -62,7 +68,7 @@ export function formatRunningInjectSummary(
 ): string {
   const matched = clientsForFdpInject(clients, wrapper);
   if (matched.length === 0) {
-    const want = wrapper === 'forge' ? 'Forge' : wrapper === 'lunar' ? 'Lunar' : 'Lunar or Forge';
+    const want = wrapper === 'lunar' ? 'Lunar' : 'Minecraft';
     return `No ${want} game running.`;
   }
   return matched.map((c) => `${kindLabel(c.kind)} · PID ${c.pid}`).join(' · ');

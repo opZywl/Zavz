@@ -437,7 +437,12 @@ fn classify_client(exe: &str, cmd: &str, title: &str) -> Option<&'static str> {
     }
     if blob.contains("net.minecraftforge")
         || blob.contains("minecraftforge")
-        || (blob.contains("forge") && blob.contains("1.8.9"))
+        || blob.contains("fmltweaker")
+        || blob.contains("cpw.mods.fml")
+        || blob.contains("launchwrapper")
+        || blob.contains("-forge")
+        || blob.contains("forge-")
+        || (blob.contains("forge") && (blob.contains("1.8.9") || blob.contains("1.8")))
         || (blob.contains("--tweakclass") && blob.contains("fml"))
     {
         return Some("forge");
@@ -616,8 +621,13 @@ pub fn resolve_next_lunar_startup(
 
 #[cfg(target_os = "windows")]
 fn collect_game_candidates(prefer: ClientPrefer) -> Vec<GameCand> {
-    let mut system = System::new_all();
-    system.refresh_processes();
+    let mut system = System::new();
+    system.refresh_processes_specifics(
+        sysinfo::ProcessRefreshKind::new()
+            .with_memory()
+            .with_exe(sysinfo::UpdateKind::Always)
+            .with_cmd(sysinfo::UpdateKind::Always),
+    );
     let titles = collect_window_titles();
     let mut cands: Vec<GameCand> = Vec::new();
 
@@ -670,12 +680,25 @@ fn collect_game_candidates(prefer: ClientPrefer) -> Vec<GameCand> {
             && !title_l.contains("home")
             && !title_l.contains("launcher")
         {
-            let kind = if title_l.contains("lunar") {
+            let proc = system.process(sysinfo::Pid::from_u32(*pid));
+            let exe = proc
+                .and_then(|process| process.exe())
+                .map(|path| path.to_string_lossy().to_string())
+                .unwrap_or_default();
+            let cmd = proc
+                .map(|process| process.cmd().join(" "))
+                .unwrap_or_default();
+            let kind = classify_client(&exe, &cmd, title).unwrap_or(if title_l.contains("lunar") {
                 "lunar"
             } else if title_l.contains("forge") {
                 "forge"
             } else {
                 "vanilla"
+            });
+            let score = match kind {
+                "forge" => 460,
+                "lunar" => 450,
+                _ => 400,
             };
             cands.push(GameCand {
                 pid: *pid,
@@ -683,7 +706,7 @@ fn collect_game_candidates(prefer: ClientPrefer) -> Vec<GameCand> {
                 name,
                 kind: kind.to_string(),
                 title: title.clone(),
-                score: 400,
+                score,
             });
         }
     }
@@ -785,7 +808,10 @@ fn collect_game_candidates(prefer: ClientPrefer) -> Vec<GameCand> {
             ClientPrefer::CmClient if kind != "cmclient" => continue,
             ClientPrefer::CheatBreaker if kind != "cheatbreaker" => continue,
             ClientPrefer::Vanilla if kind != "vanilla" && kind != "minecraft" => continue,
-            ClientPrefer::Forge if kind != "forge" => continue,
+            // Forge 1.8.9 keeps the window title "Minecraft 1.8.9".
+            ClientPrefer::Forge if kind != "forge" && kind != "vanilla" && kind != "minecraft" => {
+                continue
+            }
             _ => {}
         }
 
