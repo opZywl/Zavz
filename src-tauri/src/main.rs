@@ -405,16 +405,24 @@ fn inject_selected(app: &AppHandle, request: InjectRequest) -> Result<String, St
 
     // Resolve target: PID | name | badlion | lunar | auto (FDP smart detect)
     let (process, resolved) = injector::resolve_injection_target(&request.target)?;
-    if early_lunar && resolved.kind != "lunar" {
-        // Same FDPClient Inject JAR. Lunar keeps its loader; every other client uses the Forge
+    if early_lunar {
+        // A detected client is addressed by PID, so the kind is not on the target string.
+        // Lunar always keeps its own loader. Only a classified Forge or vanilla JVM uses the Forge
         // loader.
-        dll_path = materialize_forge_dll()?;
-    } else if early_lunar
-        && !injector::list_game_clients()?
-            .iter()
-            .any(|p| p.pid == resolved.pid && p.kind == "lunar")
-    {
-        return Err("FDPClient Inject can only be loaded into a Lunar game JVM.".into());
+        let kind = if resolved.kind == "pid" || resolved.kind == "name" {
+            injector::list_game_clients()?
+                .into_iter()
+                .find(|client| client.pid == resolved.pid)
+                .map(|client| client.kind)
+                .unwrap_or_default()
+        } else {
+            resolved.kind.clone()
+        };
+        if kind == "lunar" || resolved.kind == "lunar" {
+            dll_path = materialize_lunar_dll()?;
+        } else if kind == "forge" || kind == "vanilla" || kind == "minecraft" {
+            dll_path = materialize_forge_dll()?;
+        }
     }
 
     // Hard refuse browsers even if title matched "Badlion"
