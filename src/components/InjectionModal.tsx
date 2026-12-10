@@ -152,8 +152,10 @@ export function InjectionModal({
   }, [fdpInject, fdpWrapper, injectHint]);
 
   useEffect(() => {
-    if (!isOpen || !fdpInject || (step !== 'detect' && step !== 'select')) return;
-    void fetchClients();
+    if (!isOpen) return;
+    if (step === 'detect' || (fdpInject && step === 'select')) {
+      void fetchClients();
+    }
   }, [fetchClients, fdpInject, isOpen, step]);
 
   useEffect(() => {
@@ -355,8 +357,8 @@ export function InjectionModal({
           {step === 'select' && fdpInject && (
             <div className="ds-manual-payload">
               <p className="ds-field-help">
-                Open {injectHint} and inject from the menu, singleplayer, or multiplayer.
-                Select the current FDPClient Inject JAR in the JAR window first.
+                Open {injectHint} and inject from the menu, singleplayer, or multiplayer. Select the
+                current FDPClient Inject JAR in the JAR window first.
               </p>
               {!clientsLoading && clients.length > 0 && (
                 <div className="ds-detect-list ds-detect-list-compact" aria-live="polite">
@@ -391,7 +393,7 @@ export function InjectionModal({
                 Refresh running clients
               </Button>
               <Button
-                disabled={watcherActive || startingLunar || isPickingFile || clients.length === 0}
+                disabled={watcherActive || startingLunar || isPickingFile}
                 icon={<Zap size={16} />}
                 onClick={() => {
                   setFdpMode(true);

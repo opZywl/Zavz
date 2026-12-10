@@ -406,7 +406,8 @@ fn inject_selected(app: &AppHandle, request: InjectRequest) -> Result<String, St
     // Resolve target: PID | name | badlion | lunar | auto (FDP smart detect)
     let (process, resolved) = injector::resolve_injection_target(&request.target)?;
     if early_lunar && resolved.kind != "lunar" {
-        // Same FDPClient Inject JAR. Lunar keeps its loader; every other client uses the Forge loader.
+        // Same FDPClient Inject JAR. Lunar keeps its loader; every other client uses the Forge
+        // loader.
         dll_path = materialize_forge_dll()?;
     } else if early_lunar
         && !injector::list_game_clients()?

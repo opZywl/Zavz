@@ -467,7 +467,11 @@ function App() {
         await invoke<string>('ensure_payload_assets', { configuration: payloads });
       }
       const watcherDll = enabled
-        ? manualDll || (await invoke<string>('resolve_loader_dll', { configuration: payloads, client: fdpWrapper }))
+        ? manualDll ||
+          (await invoke<string>('resolve_loader_dll', {
+            configuration: payloads,
+            client: fdpWrapper,
+          }))
         : dllPath;
       const result = enabled
         ? await invoke<string>('start_watcher', {

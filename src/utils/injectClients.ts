@@ -62,8 +62,7 @@ export function formatRunningInjectSummary(
 ): string {
   const matched = clientsForFdpInject(clients, wrapper);
   if (matched.length === 0) {
-    const want =
-      wrapper === 'forge' ? 'Forge' : wrapper === 'lunar' ? 'Lunar' : 'Lunar or Forge';
+    const want = wrapper === 'forge' ? 'Forge' : wrapper === 'lunar' ? 'Lunar' : 'Lunar or Forge';
     return `No ${want} game running.`;
   }
   return matched.map((c) => `${kindLabel(c.kind)} · PID ${c.pid}`).join(' · ');
