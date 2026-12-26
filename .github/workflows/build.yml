@@ -79,4 +79,4 @@ jobs:
             src-tauri/target/release/ZAVZ.exe
             src-tauri/target/release/SHA256SUMS.txt
             !src-tauri/target/release/bundle/**/*.dSYM
-          retention-days: 7
+          retention-days: 90
